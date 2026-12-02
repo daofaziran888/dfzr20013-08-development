@@ -59,8 +59,8 @@ npm run dev
 | 仪式流程 | `ceremony_flow` | 流程环节 | 环节名称、预定时间、负责人选 |
 | 餐饮桌次 | `catering` | 宴席方案 | 菜单套餐、桌数安排、忌口清单 |
 | 布置工程 | `decoration` | 布置方案 | 设计效果、材料清单、搭建日期 |
-| 礼服试穿 | `dress_fitting` | 试穿记录 | 礼服款式、尺码修改、试穿日期 |
-| 妆发造型 | `makeup` | 造型方案 | 化妆师、发型设计、试妆日期 |
+| 礼服试穿 | `dress_fitting` | 试穿记录/回执 | 礼服款式、尺码修改、返修状态、取件确认 |
+| 妆发造型 | `makeup` | 妆发接妆凭单 | 化妆师、接妆步骤、化妆师到店、档位状态 |
 | 摄影录像 | `photo_video` | 拍摄计划 | 摄影师、拍摄清单、取景地点 |
 | 演出节目 | `entertainment` | 节目单 | 节目类型、表演时长、演员名单 |
 | 婚车调度 | `transport` | 车辆安排 | 车辆型号、司机安排、接送路线 |
@@ -75,3 +75,34 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 接妆到位档位核验（妆发造型 × 礼服试穿）
+
+礼服试穿用「妆发接妆凭单」关联衣件和当班化妆师，凭单用实际可到位时间核对每个步骤的
+开工条件与人员占用，前端工作台在导航「接妆档位核验」（`/slot-workbench`）。
+
+档位规则（见 `app/services/makeup.py`、`app/services/dress_fitting.py`）：
+
+- **签收冻结**：签收接妆凭单时关联礼服试穿单，冻结每个步骤的名称、耗时与化妆师；
+  换档只能改仍「未开始」的步骤，已开始/已完工的原始内容（`签收快照`）保留。
+- **礼服卡口**：`需要礼服=true` 的步骤不能早于礼服取件确认；返修通知只登记预计可取件
+  时刻，不替代取件确认，取件前这些步骤不排档位。
+- **独立发型逐项标明**：`独立完成=true` 的发型部分不占当班化妆师档位，核验报告逐项列出。
+- **化妆师占用上限**：只有 `本人完成=true` 的步骤计入化妆师占用；同一化妆师在重叠时段
+  （半开区间，首尾相接不算冲突）不得接两个必须本人完成的工作，外部预约同样计入。
+- **晚到交接**：取件人员凭单放行礼服后，关联凭单的后半程步骤解锁，可继续办理。
+
+专用接口（均返回 `{ ok, message, entry }`，核验接口的 `entry` 含 `report`）：
+
+| 接口 | 作用 |
+| --- | --- |
+| `POST /api/makeup/vouchers/sign` | 签收接妆凭单，关联礼服试穿单并冻结步骤 |
+| `POST /api/makeup/vouchers/{id}/verify` | 按实际可到位时间核验档位（不落库） |
+| `POST /api/makeup/vouchers/{id}/confirm-slots` | 确认可到位档位并写回未开始步骤 |
+| `POST /api/makeup/vouchers/{id}/steps/start` / `complete` | 步骤开工 / 完工 |
+| `POST /api/makeup/vouchers/{id}/steps/reschedule` | 未开始步骤换档 |
+| `POST /api/makeup/artists/bookings` | 登记化妆师外部预约占用 |
+| `POST /api/dress_fitting/{id}/repair` | 裁缝返修通知（更新可取件时刻） |
+| `POST /api/dress_fitting/{id}/pickup` | 凭接妆凭单取件确认、放行礼服 |
+
+端到端场景测试在 `backend/tests/e2e_slot.py`（起服务后用 `python -I tests/e2e_slot.py` 运行）。

@@ -1,8 +1,19 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type { ActionResult, EntryRow, OverviewResult, PageResult, SlotReport } from '@/data/types'
 
 export { moduleMeta }
+
+async function postJson<T = ActionResult>(
+  path: string,
+  body: Record<string, unknown>,
+): Promise<T> {
+  const response = await request(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return await response.json()
+}
 
 export async function listEntries(
   key: string,
@@ -21,6 +32,12 @@ export async function listEntries(
       return { ...result, items, total: items.length }
     }
   }
+}
+
+export async function getEntry(key: string, id: number): Promise<EntryRow> {
+  const response = await request(`/api/${key}/${id}`)
+  if (!response.ok) throw new Error('记录读取失败')
+  return await response.json()
 }
 
 export async function createEntry(
@@ -67,4 +84,73 @@ export async function loadOverview(): Promise<OverviewResult> {
   const response = await request('/api/overview')
   if (!response.ok) throw new Error('运营概览读取失败')
   return await response.json()
+}
+
+// ------------------------------------------------------------ 接妆档位核验接口
+export type VerifyResult = ActionResult & {
+  entry?: { entry: EntryRow; report: SlotReport } | null
+}
+
+export function verifySlots(voucherId: number, moment: string): Promise<VerifyResult> {
+  return postJson<VerifyResult>(`/api/makeup/vouchers/${voucherId}/verify`, { 核验时刻: moment || null })
+}
+
+export function confirmSlots(voucherId: number, moment: string, remark = ''): Promise<VerifyResult> {
+  return postJson<VerifyResult>(`/api/makeup/vouchers/${voucherId}/confirm-slots`, {
+    核验时刻: moment || null,
+    remark,
+  })
+}
+
+export function startStep(voucherId: number, step: string, moment: string): Promise<ActionResult> {
+  return postJson(`/api/makeup/vouchers/${voucherId}/steps/start`, {
+    步骤: step,
+    开工时刻: moment || null,
+  })
+}
+
+export function completeStep(voucherId: number, step: string, moment: string): Promise<ActionResult> {
+  return postJson(`/api/makeup/vouchers/${voucherId}/steps/complete`, {
+    步骤: step,
+    开工时刻: moment || null,
+  })
+}
+
+export function rescheduleStep(
+  voucherId: number,
+  step: string,
+  plannedStart: string,
+  plannedEnd = '',
+): Promise<ActionResult> {
+  return postJson(`/api/makeup/vouchers/${voucherId}/steps/reschedule`, {
+    步骤: step,
+    计划开工: plannedStart,
+    计划完工: plannedEnd || null,
+  })
+}
+
+export function addArtistBooking(payload: {
+  化妆师: string
+  开始: string
+  耗时分钟: number
+  事由: string
+}): Promise<ActionResult> {
+  return postJson('/api/makeup/artists/bookings', payload)
+}
+
+export function notifyRepair(
+  fittingId: number,
+  payload: { 返修说明: string; 可取件时刻: string },
+): Promise<ActionResult> {
+  return postJson(`/api/dress_fitting/${fittingId}/repair`, {
+    返修说明: payload.返修说明,
+    可取件时刻: payload.可取件时刻 || null,
+  })
+}
+
+export function confirmPickup(
+  fittingId: number,
+  payload: { 取件时刻: string; 取件人员: string; 关联接妆凭单: number | null },
+): Promise<ActionResult> {
+  return postJson(`/api/dress_fitting/${fittingId}/pickup`, payload)
 }
